@@ -2,7 +2,7 @@ const Module = require('module');
 const origLoad = Module._load;
 Module._load = function (request, ...args) {
   if (request === 'obsidian') {
-    return { Plugin: class {}, PluginSettingTab: class {}, Setting: class {}, Notice: class {}, Modal: class {}, MarkdownRenderer: class {} };
+    return { Plugin: class {}, PluginSettingTab: class {}, Setting: class {}, Notice: class {}, Modal: class {}, MarkdownRenderer: class {}, getLanguage: () => 'zh' };
   }
   return origLoad.apply(this, arguments);
 };

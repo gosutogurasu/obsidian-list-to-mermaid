@@ -20,6 +20,7 @@ Turn a nested Markdown list — or a note outline — into a Mermaid tree diagra
 - Options: direction (TD / LR / BT / RL), node shape, edge curve, color scheme
 - **Soft palette** colors nodes by depth and switches between light and dark themes automatically
 - Optional centering for all rendered Mermaid diagrams
+- Interface follows Obsidian's language: Chinese when Obsidian runs in Chinese, English otherwise
 
 ## Usage
 

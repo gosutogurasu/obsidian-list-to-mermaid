@@ -1,4 +1,168 @@
-const { Plugin, PluginSettingTab, Setting, Notice, Modal, MarkdownRenderer } = require('obsidian');
+const {
+  Plugin,
+  PluginSettingTab,
+  Setting,
+  Notice,
+  Modal,
+  MarkdownRenderer,
+  getLanguage,
+} = require('obsidian');
+
+/* ---------- 文案 ---------- */
+
+const STRINGS = {
+  zh: {
+    cmdList: '列表转 Mermaid 树状图',
+    cmdHeadings: '标题大纲转 Mermaid 树状图',
+    cmdToList: 'Mermaid 转回嵌套列表',
+    cmdToHeadings: 'Mermaid 转回标题大纲',
+    cmdSvg: '导出选中 Mermaid 为 SVG',
+    cmdPng: '导出选中 Mermaid 为 PNG',
+    menuList: '转换为 Mermaid 树状图',
+    menuHeadings: '标题大纲转为 Mermaid 树状图',
+    menuExportSvg: '导出为 SVG',
+    menuExportPng: '导出为 PNG',
+    cancel: '取消',
+    continue: '继续生成',
+    needSelection: '请先选中一段内容',
+    noMermaid: '没识别到 Mermaid 的节点或连线',
+    degraded: '结构已降级：{0}',
+    convertedBack: '已转回{0}：{1} 个节点',
+    backList: '列表',
+    backHeadings: '标题大纲',
+    noHeadings: '选中的内容里没有 # 开头的标题',
+    noList: '选中的内容里没有识别到列表（需要 - 或 1. 开头的行）',
+    converted: '已转换 {0} 个节点',
+    wSubgraph: '不支持 subgraph，内部节点按平铺处理',
+    wUnknownLine: '未识别的行：{0}',
+    wTooDeep: '层级过深或存在环，已截断：{0}',
+    wMultiParent: '节点有多个父节点，只保留第一次出现：{0}',
+    wOrphans: '有 {0} 个节点无法从根到达（环或多父）',
+    needMermaidSelection: '请先选中 Mermaid 代码块',
+    noMermaidSource: '没找到 Mermaid 源码',
+    renderTimeout: '渲染超时，没拿到 SVG',
+    exportedSvg: '已导出 SVG：{0}',
+    exportedPng: '已导出 PNG：{0}',
+    exportFailed: '导出失败：{0}',
+    fileExists: '文件已存在：\n{0}\n\n是否继续生成？',
+    secAppearance: '外观',
+    direction: '图表方向',
+    directionDesc: '节点从哪往哪长',
+    dirTD: '从上到下',
+    dirLR: '从左到右',
+    dirBT: '从下到上',
+    dirRL: '从右到左',
+    shape: '节点形状',
+    shapeDesc: '圆角更柔和，体育场适合短标签',
+    shapeRounded: '圆角矩形',
+    shapeStadium: '体育场（胶囊）',
+    shapeRect: '直角矩形',
+    curve: '连线样式',
+    curveDesc: '平滑曲线最耐看，折线更规整',
+    curveBasis: '平滑曲线',
+    curveStep: '直角折线',
+    curveLinear: '直线',
+    colorScheme: '配色',
+    colorDesc: '跟随主题用 Obsidian 默认色；柔和配色按层级分深浅',
+    colorAuto: '跟随主题',
+    colorSoft: '柔和配色（按层级）',
+    center: '居中显示',
+    centerDesc: '让渲染出来的图表在笔记里水平居中（对所有 Mermaid 图生效）',
+    secInsert: '插入',
+    insertMode: '插入方式',
+    insertDesc: '替换选中的列表，还是保留原列表并在下面追加',
+    insertReplace: '替换选区',
+    insertAppend: '保留原文并追加',
+    fence: '包裹代码块',
+    fenceDesc: '开启则输出 ```mermaid 围栏，关闭只输出源码',
+    secHotkey: '快捷键',
+    hotkeyHint: '设置 → 快捷键 → 搜索「Mermaid 树状图」即可绑定。',
+  },
+  en: {
+    cmdList: 'Convert list to Mermaid tree',
+    cmdHeadings: 'Convert heading outline to Mermaid tree',
+    cmdToList: 'Convert Mermaid back to nested list',
+    cmdToHeadings: 'Convert Mermaid back to heading outline',
+    cmdSvg: 'Export selected Mermaid as SVG',
+    cmdPng: 'Export selected Mermaid as PNG',
+    menuList: 'Convert to Mermaid tree',
+    menuHeadings: 'Convert heading outline to Mermaid tree',
+    menuExportSvg: 'Export as SVG',
+    menuExportPng: 'Export as PNG',
+    cancel: 'Cancel',
+    continue: 'Create anyway',
+    needSelection: 'Select some content first',
+    noMermaid: 'No Mermaid nodes or edges found',
+    degraded: 'Structure degraded: {0}',
+    convertedBack: 'Converted back to {0}: {1} nodes',
+    backList: 'list',
+    backHeadings: 'heading outline',
+    noHeadings: 'No # headings in the selection',
+    noList: 'No list found in the selection (lines starting with - or 1.)',
+    converted: 'Converted {0} nodes',
+    wSubgraph: 'subgraph is not supported; its nodes are treated as flat items',
+    wUnknownLine: 'Unrecognized line: {0}',
+    wTooDeep: 'Too deep or cyclic; truncated: {0}',
+    wMultiParent: 'Node has multiple parents; only the first is kept: {0}',
+    wOrphans: '{0} nodes are unreachable from the root (cycle or multiple parents)',
+    needMermaidSelection: 'Select a Mermaid block first',
+    noMermaidSource: 'No Mermaid source found',
+    renderTimeout: 'Render timed out, no SVG produced',
+    exportedSvg: 'Exported SVG: {0}',
+    exportedPng: 'Exported PNG: {0}',
+    exportFailed: 'Export failed: {0}',
+    fileExists: 'File already exists:\n{0}\n\nCreate anyway?',
+    secAppearance: 'Appearance',
+    direction: 'Diagram direction',
+    directionDesc: 'Which way the nodes grow',
+    dirTD: 'Top to bottom',
+    dirLR: 'Left to right',
+    dirBT: 'Bottom to top',
+    dirRL: 'Right to left',
+    shape: 'Node shape',
+    shapeDesc: 'Rounded is softer; stadium suits short labels',
+    shapeRounded: 'Rounded',
+    shapeStadium: 'Stadium (pill)',
+    shapeRect: 'Rectangle',
+    curve: 'Edge curve',
+    curveDesc: 'Smooth curves look best; steps look tidier',
+    curveBasis: 'Smooth',
+    curveStep: 'Step',
+    curveLinear: 'Linear',
+    colorScheme: 'Color scheme',
+    colorDesc: 'Follow theme uses Obsidian colors; soft palette shades by depth',
+    colorAuto: 'Follow theme',
+    colorSoft: 'Soft palette (by depth)',
+    center: 'Center diagrams',
+    centerDesc:
+      'Horizontally center rendered Mermaid diagrams in notes (applies to all Mermaid blocks)',
+    secInsert: 'Insert',
+    insertMode: 'Insert mode',
+    insertDesc: 'Replace the selected list, or keep it and append below',
+    insertReplace: 'Replace selection',
+    insertAppend: 'Keep and append',
+    fence: 'Wrap in code fence',
+    fenceDesc: 'On outputs a ```mermaid fence; off outputs raw source',
+    secHotkey: 'Hotkey',
+    hotkeyHint: 'Settings → Hotkeys → search "Mermaid tree" to assign a hotkey.',
+  },
+};
+
+/** 跟随 Obsidian 语言；切换语言后重载插件生效 */
+const LANGUAGE = String((getLanguage && getLanguage()) || 'en')
+  .toLowerCase()
+  .startsWith('zh')
+  ? 'zh'
+  : 'en';
+
+function t(key, ...args) {
+  const table = STRINGS[LANGUAGE] || STRINGS.en;
+  let s = table[key] !== undefined ? table[key] : STRINGS.en[key] !== undefined ? STRINGS.en[key] : key;
+  args.forEach((a, i) => {
+    s = s.split('{' + i + '}').join(String(a));
+  });
+  return s;
+}
 
 const DEFAULT_SETTINGS = {
   direction: 'TD',
@@ -140,13 +304,13 @@ function parseMermaid(src) {
     if (line.startsWith('%%')) continue;
     if (/^(classDef|class|style|linkStyle)\b/.test(line)) continue;
     if (/^(graph|flowchart)\b/.test(line)) continue;
-    if (/^subgraph\b/.test(line)) { warnings.push('不支持 subgraph，内部节点按平铺处理'); continue; }
+    if (/^subgraph\b/.test(line)) { warnings.push(t('wSubgraph')); continue; }
     if (/^end\b/.test(line)) continue;
 
     line = line.replace(/(-->|---|==>)\s*\|[^|]*\|/g, '$1');
 
     const segs = line.split(EDGE_SPLIT).map(parseSegment);
-    if (segs.some((s) => s === null)) { warnings.push('未识别的行：' + raw.trim()); continue; }
+    if (segs.some((s) => s === null)) { warnings.push(t('wUnknownLine', raw.trim())); continue; }
 
     for (const s of segs) define(s.id, s.label);
     for (let i = 0; i < segs.length - 1; i++) edges.push([segs[i].id, segs[i + 1].id]);
@@ -164,8 +328,8 @@ function parseMermaid(src) {
   const built = new Map();
 
   function build(id, depth) {
-    if (depth > 200) { warnings.push('层级过深或存在环，已截断：' + id); return null; }
-    if (visited.has(id)) { warnings.push('节点有多个父节点，只保留第一次出现：' + id); return null; }
+    if (depth > 200) { warnings.push(t('wTooDeep', id)); return null; }
+    if (visited.has(id)) { warnings.push(t('wMultiParent', id)); return null; }
     visited.add(id);
     const node = { label: labels.get(id), children: [] };
     built.set(id, node);
@@ -178,7 +342,7 @@ function parseMermaid(src) {
   for (const r of roots) built.set(r, build(r, 0));
 
   const orphan = order.filter((id) => !visited.has(id));
-  if (orphan.length) warnings.push(`有 ${orphan.length} 个节点无法从根到达（环或多父）`);
+  if (orphan.length) warnings.push(t('wOrphans', orphan.length));
 
   const rootNodes = roots.map((r) => built.get(r)).filter(Boolean);
   for (const id of orphan) rootNodes.push({ label: labels.get(id), children: [] });
@@ -388,12 +552,12 @@ class ConfirmModal extends Modal {
     const { contentEl } = this;
     contentEl.createEl('p', { text: this.message });
     const row = contentEl.createDiv({ cls: 'modal-button-container' });
-    const cancel = row.createEl('button', { text: '取消' });
+    const cancel = row.createEl('button', { text: t('cancel') });
     cancel.onclick = () => {
       this.onDone(false);
       this.close();
     };
-    const ok = row.createEl('button', { text: '继续生成', cls: 'mod-cta' });
+    const ok = row.createEl('button', { text: t('continue'), cls: 'mod-cta' });
     ok.onclick = () => {
       this.onDone(true);
       this.close();
@@ -411,37 +575,37 @@ class ListToMermaidPlugin extends Plugin {
 
     this.addCommand({
       id: 'convert-list-to-mermaid',
-      name: '列表转 Mermaid 树状图',
+      name: t('cmdList'),
       editorCallback: (editor) => this.convert(editor, 'list'),
     });
 
     this.addCommand({
       id: 'convert-headings-to-mermaid',
-      name: '标题大纲转 Mermaid 树状图',
+      name: t('cmdHeadings'),
       editorCallback: (editor) => this.convert(editor, 'headings'),
     });
 
     this.addCommand({
       id: 'convert-mermaid-to-list',
-      name: 'Mermaid 转回嵌套列表',
+      name: t('cmdToList'),
       editorCallback: (editor) => this.convert(editor, 'reverse-list'),
     });
 
     this.addCommand({
       id: 'convert-mermaid-to-headings',
-      name: 'Mermaid 转回标题大纲',
+      name: t('cmdToHeadings'),
       editorCallback: (editor) => this.convert(editor, 'reverse-headings'),
     });
 
     this.addCommand({
       id: 'export-mermaid-svg',
-      name: '导出选中 Mermaid 为 SVG',
+      name: t('cmdSvg'),
       editorCallback: (editor) => this.exportDiagram(editor, 'svg'),
     });
 
     this.addCommand({
       id: 'export-mermaid-png',
-      name: '导出选中 Mermaid 为 PNG',
+      name: t('cmdPng'),
       editorCallback: (editor) => this.exportDiagram(editor, 'png'),
     });
 
@@ -454,34 +618,34 @@ class ListToMermaidPlugin extends Plugin {
         if (mode === 'reverse') {
           menu.addItem((item) =>
             item
-              .setTitle('Mermaid 转回嵌套列表')
+              .setTitle(t('cmdToList'))
               .setIcon('list')
               .onClick(() => this.convert(editor, 'reverse-list'))
           );
           menu.addItem((item) =>
             item
-              .setTitle('Mermaid 转回标题大纲')
+              .setTitle(t('cmdToHeadings'))
               .setIcon('heading')
               .onClick(() => this.convert(editor, 'reverse-headings'))
           );
           menu.addSeparator();
           menu.addItem((item) =>
             item
-              .setTitle('导出为 SVG')
+              .setTitle(t('menuExportSvg'))
               .setIcon('download')
               .onClick(() => this.exportDiagram(editor, 'svg'))
           );
           menu.addItem((item) =>
             item
-              .setTitle('导出为 PNG')
+              .setTitle(t('menuExportPng'))
               .setIcon('image')
               .onClick(() => this.exportDiagram(editor, 'png'))
           );
           return;
         }
         const titles = {
-          list: '转换为 Mermaid 树状图',
-          headings: '标题大纲转为 Mermaid 树状图',
+          list: t('menuList'),
+          headings: t('menuHeadings'),
         };
         menu.addItem((item) =>
           item
@@ -529,7 +693,7 @@ class ListToMermaidPlugin extends Plugin {
   convert(editor, mode = 'list') {
     const selected = editor.getSelection();
     if (!selected.trim()) {
-      new Notice('请先选中一段内容');
+      new Notice(t('needSelection'));
       return;
     }
 
@@ -537,17 +701,17 @@ class ListToMermaidPlugin extends Plugin {
     if (mode === 'reverse-list' || mode === 'reverse-headings') {
       const res = parseMermaid(selected);
       if (res.nodeCount === 0) {
-        new Notice('没识别到 Mermaid 的节点或连线');
+        new Notice(t('noMermaid'));
         return;
       }
       if (res.warnings.length) {
-        new Notice('结构已降级：' + res.warnings[0]);
+        new Notice(t('degraded', res.warnings[0]));
       }
       const output =
         mode === 'reverse-headings' ? treeToHeadings(res.roots) : treeToList(res.roots);
       this.applyInsert(editor, selected, output);
       new Notice(
-        `已转回${mode === 'reverse-headings' ? '标题大纲' : '列表'}：${res.nodeCount} 个节点`
+        t('convertedBack', mode === 'reverse-headings' ? t('backHeadings') : t('backList'), res.nodeCount)
       );
       return;
     }
@@ -556,14 +720,14 @@ class ListToMermaidPlugin extends Plugin {
     if (mode === 'headings') {
       const res = parseHeadings(selected);
       if (res.count === 0) {
-        new Notice('选中的内容里没有 # 开头的标题');
+        new Notice(t('noHeadings'));
         return;
       }
       roots = res.roots;
     } else {
       roots = parseList(selected);
       if (roots.length === 0) {
-        new Notice('选中的内容里没有识别到列表（需要 - 或 1. 开头的行）');
+        new Notice(t('noList'));
         return;
       }
     }
@@ -574,7 +738,7 @@ class ListToMermaidPlugin extends Plugin {
       : body;
 
     this.applyInsert(editor, selected, output);
-    new Notice(`已转换 ${countNodes(roots)} 个节点`);
+    new Notice(t('converted', countNodes(roots)));
   }
 
   applyInsert(editor, original, output) {
@@ -592,12 +756,12 @@ class ListToMermaidPlugin extends Plugin {
   async exportDiagram(editor, format) {
     const selected = editor.getSelection().trim();
     if (!selected) {
-      new Notice('请先选中 Mermaid 代码块');
+      new Notice(t('needMermaidSelection'));
       return;
     }
     const code = extractMermaid(selected);
     if (!code) {
-      new Notice('没找到 Mermaid 源码');
+      new Notice(t('noMermaidSource'));
       return;
     }
 
@@ -623,7 +787,7 @@ class ListToMermaidPlugin extends Plugin {
         await new Promise((r) => setTimeout(r, 50));
       }
       if (!svg) {
-        new Notice('渲染超时，没拿到 SVG');
+        new Notice(t('renderTimeout'));
         return;
       }
 
@@ -634,7 +798,7 @@ class ListToMermaidPlugin extends Plugin {
 
       if (format === 'svg') {
         const file = await this.safeCreate(target, svgText);
-        new Notice('已导出 SVG：' + file.path);
+        new Notice(t('exportedSvg', file.path));
         return;
       }
 
@@ -646,10 +810,10 @@ class ListToMermaidPlugin extends Plugin {
       const blob = await svgToPngBlob(svgText, size);
       const buf = await blob.arrayBuffer();
       const file = await this.safeCreate(target, buf, true);
-      new Notice('已导出 PNG：' + file.path);
+      new Notice(t('exportedPng', file.path));
     } catch (e) {
       console.error('[list-to-mermaid] export failed', e);
-      new Notice('导出失败：' + (e?.message || e));
+      new Notice(t('exportFailed', e?.message || e));
     } finally {
       holder.remove();
     }
@@ -666,7 +830,7 @@ class ListToMermaidPlugin extends Plugin {
 
   confirmOverwrite(path) {
     return new Promise((resolve) => {
-      new ConfirmModal(this.app, `文件已存在：\n${path}\n\n是否继续生成？`, resolve).open();
+      new ConfirmModal(this.app, t('fileExists', path), resolve).open();
     });
   }
 
@@ -746,17 +910,17 @@ class ListToMermaidSettingTab extends PluginSettingTab {
     containerEl.empty();
 
     // —— 外观 ——
-    new Setting(containerEl).setName('外观').setHeading();
+    new Setting(containerEl).setName(t('secAppearance')).setHeading();
 
     new Setting(containerEl)
-      .setName('图表方向')
-      .setDesc('节点从哪往哪长')
+      .setName(t('direction'))
+      .setDesc(t('directionDesc'))
       .addDropdown((dd) =>
         dd
-          .addOption('TD', '从上到下')
-          .addOption('LR', '从左到右')
-          .addOption('BT', '从下到上')
-          .addOption('RL', '从右到左')
+          .addOption('TD', t('dirTD'))
+          .addOption('LR', t('dirLR'))
+          .addOption('BT', t('dirBT'))
+          .addOption('RL', t('dirRL'))
           .setValue(this.plugin.settings.direction)
           .onChange(async (v) => {
             this.plugin.settings.direction = v;
@@ -765,13 +929,13 @@ class ListToMermaidSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName('节点形状')
-      .setDesc('圆角更柔和，体育场适合短标签')
+      .setName(t('shape'))
+      .setDesc(t('shapeDesc'))
       .addDropdown((dd) =>
         dd
-          .addOption('rounded', '圆角矩形')
-          .addOption('stadium', '体育场（胶囊）')
-          .addOption('rect', '直角矩形')
+          .addOption('rounded', t('shapeRounded'))
+          .addOption('stadium', t('shapeStadium'))
+          .addOption('rect', t('shapeRect'))
           .setValue(this.plugin.settings.shape)
           .onChange(async (v) => {
             this.plugin.settings.shape = v;
@@ -780,13 +944,13 @@ class ListToMermaidSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName('连线样式')
-      .setDesc('平滑曲线最耐看，折线更规整')
+      .setName(t('curve'))
+      .setDesc(t('curveDesc'))
       .addDropdown((dd) =>
         dd
-          .addOption('basis', '平滑曲线')
-          .addOption('step', '直角折线')
-          .addOption('linear', '直线')
+          .addOption('basis', t('curveBasis'))
+          .addOption('step', t('curveStep'))
+          .addOption('linear', t('curveLinear'))
           .setValue(this.plugin.settings.curve)
           .onChange(async (v) => {
             this.plugin.settings.curve = v;
@@ -795,12 +959,12 @@ class ListToMermaidSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName('配色')
-      .setDesc('跟随主题用 Obsidian 默认色；柔和配色按层级分深浅')
+      .setName(t('colorScheme'))
+      .setDesc(t('colorDesc'))
       .addDropdown((dd) =>
         dd
-          .addOption('auto', '跟随主题')
-          .addOption('soft', '柔和配色（按层级）')
+          .addOption('auto', t('colorAuto'))
+          .addOption('soft', t('colorSoft'))
           .setValue(this.plugin.settings.colorScheme)
           .onChange(async (v) => {
             this.plugin.settings.colorScheme = v;
@@ -809,10 +973,10 @@ class ListToMermaidSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName('居中显示')
-      .setDesc('让渲染出来的图表在笔记里水平居中（对所有 Mermaid 图生效）')
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.center).onChange(async (v) => {
+      .setName(t('center'))
+      .setDesc(t('centerDesc'))
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.center).onChange(async (v) => {
           this.plugin.settings.center = v;
           await this.plugin.saveSettings();
           this.plugin.applyCenterStyle();
@@ -820,15 +984,15 @@ class ListToMermaidSettingTab extends PluginSettingTab {
       );
 
     // —— 插入 ——
-    new Setting(containerEl).setName('插入').setHeading();
+    new Setting(containerEl).setName(t('secInsert')).setHeading();
 
     new Setting(containerEl)
-      .setName('插入方式')
-      .setDesc('替换选中的列表，还是保留原列表并在下面追加')
+      .setName(t('insertMode'))
+      .setDesc(t('insertDesc'))
       .addDropdown((dd) =>
         dd
-          .addOption('replace', '替换选区')
-          .addOption('append', '保留原文并追加')
+          .addOption('replace', t('insertReplace'))
+          .addOption('append', t('insertAppend'))
           .setValue(this.plugin.settings.insertMode)
           .onChange(async (v) => {
             this.plugin.settings.insertMode = v;
@@ -837,19 +1001,19 @@ class ListToMermaidSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName('包裹代码块')
-      .setDesc('开启则输出 ```mermaid 围栏，关闭只输出源码')
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.includeCodeFence).onChange(async (v) => {
+      .setName(t('fence'))
+      .setDesc(t('fenceDesc'))
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.includeCodeFence).onChange(async (v) => {
           this.plugin.settings.includeCodeFence = v;
           await this.plugin.saveSettings();
         })
       );
 
     // —— 快捷键说明 ——
-    new Setting(containerEl).setName('快捷键').setHeading();
+    new Setting(containerEl).setName(t('secHotkey')).setHeading();
     containerEl.createEl('p', {
-      text: '设置 → 快捷键 → 搜索「Mermaid 树状图」即可绑定。',
+      text: t('hotkeyHint'),
       cls: 'setting-item-description',
     });
   }
