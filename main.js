@@ -49,6 +49,153 @@ function parseList(text) {
   return roots;
 }
 
+/* ---------- 标题解析（笔记大纲 → 树） ---------- */
+
+/**
+ * 把 Markdown 标题层级解析成树。
+ * 跳过 frontmatter 和代码围栏里的 # 号。
+ * 返回 { roots, count }，节点结构与 parseList 一致：{ label, children }
+ */
+function parseHeadings(md) {
+  const lines = md.split(/\r?\n/);
+  const headings = [];
+  let inFence = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    if (i === 0 && line.trim() === '---') {
+      let j = 1;
+      while (j < lines.length && lines[j].trim() !== '---') j++;
+      i = j;
+      continue;
+    }
+
+    const fence = line.match(/^\s*(```+|~~~+)/);
+    if (fence) {
+      if (!inFence) inFence = fence[1][0];
+      else if (fence[1][0] === inFence) inFence = null;
+      continue;
+    }
+    if (inFence) continue;
+
+    const h = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
+    if (!h) continue;
+    const text = h[2].trim();
+    if (!text) continue;
+    headings.push({ level: h[1].length, text, line: i + 1 });
+  }
+
+  const roots = [];
+  const stack = [];
+  for (const h of headings) {
+    const node = { label: h.text, children: [] };
+    while (stack.length && stack[stack.length - 1].level >= h.level) stack.pop();
+    if (stack.length) stack[stack.length - 1].node.children.push(node);
+    else roots.push(node);
+    stack.push({ level: h.level, node });
+  }
+  return { roots, count: headings.length };
+}
+
+/* ---------- 反向解析（Mermaid → 列表） ---------- */
+
+const EDGE_SPLIT = /\s*(?:-->|---|==>)\s*/;
+const NODE_SEG = /^([A-Za-z0-9_]+)\s*(?:\(\s*\[\s*["']?(.+?)["']?\s*\]\s*\)|\(\s*["']?(.+?)["']?\s*\)|\[\s*["']?(.+?)["']?\s*\]|\{\s*["']?(.+?)["']?\s*\})\s*$/;
+const PLAIN_ID = /^([A-Za-z0-9_]+)$/;
+
+function parseSegment(seg) {
+  seg = seg.trim().replace(/;+$/, '');
+  if (!seg) return null;
+  const m = seg.match(NODE_SEG);
+  if (m) {
+    const label = [m[2], m[3], m[4], m[5]].find((x) => x !== undefined);
+    return { id: m[1], label: (label ?? m[1]).replace(/\\\|/g, '|').trim() };
+  }
+  const p = seg.match(PLAIN_ID);
+  if (p) return { id: p[1], label: p[1] };
+  return null;
+}
+
+/**
+ * 把 Mermaid flowchart 源码解析回树。
+ * 返回 { roots, warnings, nodeCount, edgeCount }
+ * 非树结构（多父、环）会降级成并列项并记 warning。
+ */
+function parseMermaid(src) {
+  const warnings = [];
+  const labels = new Map();
+  const order = [];
+  const edges = [];
+
+  const define = (id, label) => {
+    if (!labels.has(id)) { order.push(id); labels.set(id, label); return; }
+    // 边行里的裸 id 只是引用，不覆盖之前解析出的真实标签
+    if (labels.get(id) === id && label && label !== id) labels.set(id, label);
+  };
+
+  for (const raw of src.split(/\r?\n/)) {
+    let line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith('%%')) continue;
+    if (/^(classDef|class|style|linkStyle)\b/.test(line)) continue;
+    if (/^(graph|flowchart)\b/.test(line)) continue;
+    if (/^subgraph\b/.test(line)) { warnings.push('不支持 subgraph，内部节点按平铺处理'); continue; }
+    if (/^end\b/.test(line)) continue;
+
+    line = line.replace(/(-->|---|==>)\s*\|[^|]*\|/g, '$1');
+
+    const segs = line.split(EDGE_SPLIT).map(parseSegment);
+    if (segs.some((s) => s === null)) { warnings.push('未识别的行：' + raw.trim()); continue; }
+
+    for (const s of segs) define(s.id, s.label);
+    for (let i = 0; i < segs.length - 1; i++) edges.push([segs[i].id, segs[i + 1].id]);
+  }
+
+  const indeg = new Map(order.map((id) => [id, 0]));
+  const children = new Map(order.map((id) => [id, []]));
+  for (const [a, b] of edges) {
+    indeg.set(b, (indeg.get(b) || 0) + 1);
+    children.get(a).push(b);
+  }
+
+  const roots = order.filter((id) => !indeg.get(id));
+  const visited = new Set();
+  const built = new Map();
+
+  function build(id, depth) {
+    if (depth > 200) { warnings.push('层级过深或存在环，已截断：' + id); return null; }
+    if (visited.has(id)) { warnings.push('节点有多个父节点，只保留第一次出现：' + id); return null; }
+    visited.add(id);
+    const node = { label: labels.get(id), children: [] };
+    built.set(id, node);
+    for (const c of children.get(id)) {
+      const child = build(c, depth + 1);
+      if (child) node.children.push(child);
+    }
+    return node;
+  }
+  for (const r of roots) built.set(r, build(r, 0));
+
+  const orphan = order.filter((id) => !visited.has(id));
+  if (orphan.length) warnings.push(`有 ${orphan.length} 个节点无法从根到达（环或多父）`);
+
+  const rootNodes = roots.map((r) => built.get(r)).filter(Boolean);
+  for (const id of orphan) rootNodes.push({ label: labels.get(id), children: [] });
+
+  return { roots: rootNodes, warnings, nodeCount: order.length, edgeCount: edges.length };
+}
+
+function treeToList(roots, indent = '  ') {
+  const out = [];
+  const walk = (node, depth) => {
+    out.push(indent.repeat(depth) + '- ' + node.label);
+    for (const c of node.children) walk(c, depth + 1);
+  };
+  for (const r of roots) walk(r, 0);
+  return out.join('\n');
+}
+
 /* ---------- 生成 Mermaid ---------- */
 
 function escapeLabel(label) {
@@ -170,18 +317,38 @@ class ListToMermaidPlugin extends Plugin {
 
     this.addCommand({
       id: 'convert-list-to-mermaid',
-      name: '转换选中列表为 Mermaid 树状图',
-      editorCallback: (editor) => this.convert(editor),
+      name: '列表转 Mermaid 树状图',
+      editorCallback: (editor) => this.convert(editor, 'list'),
+    });
+
+    this.addCommand({
+      id: 'convert-headings-to-mermaid',
+      name: '标题大纲转 Mermaid 树状图',
+      editorCallback: (editor) => this.convert(editor, 'headings'),
+    });
+
+    this.addCommand({
+      id: 'convert-mermaid-to-list',
+      name: 'Mermaid 转回嵌套列表',
+      editorCallback: (editor) => this.convert(editor, 'reverse'),
     });
 
     this.registerEvent(
       this.app.workspace.on('editor-menu', (menu, editor) => {
-        if (!editor.getSelection().trim()) return;
+        const selected = editor.getSelection();
+        if (!selected.trim()) return;
+        const mode = detectMode(selected);
+        if (!mode) return;
+        const titles = {
+          list: '转换为 Mermaid 树状图',
+          headings: '标题大纲转为 Mermaid 树状图',
+          reverse: 'Mermaid 转回嵌套列表',
+        };
         menu.addItem((item) =>
           item
-            .setTitle('转换为 Mermaid 树状图')
-            .setIcon('git-fork')
-            .onClick(() => this.convert(editor))
+            .setTitle(titles[mode])
+            .setIcon(mode === 'reverse' ? 'list' : 'git-fork')
+            .onClick(() => this.convert(editor, mode))
         );
       })
     );
@@ -220,17 +387,43 @@ class ListToMermaidPlugin extends Plugin {
     }
   }
 
-  convert(editor) {
+  convert(editor, mode = 'list') {
     const selected = editor.getSelection();
     if (!selected.trim()) {
-      new Notice('请先选中一段嵌套列表');
+      new Notice('请先选中一段内容');
       return;
     }
 
-    const roots = parseList(selected);
-    if (roots.length === 0) {
-      new Notice('选中的内容里没有识别到列表（需要 - 或 1. 开头的行）');
+    // 反向：Mermaid → 列表
+    if (mode === 'reverse') {
+      const res = parseMermaid(selected);
+      if (res.nodeCount === 0) {
+        new Notice('没识别到 Mermaid 的节点或连线');
+        return;
+      }
+      if (res.warnings.length) {
+        new Notice('结构已降级：' + res.warnings[0]);
+      }
+      const output = treeToList(res.roots);
+      this.applyInsert(editor, selected, output);
+      new Notice(`已转回列表：${res.nodeCount} 个节点`);
       return;
+    }
+
+    let roots;
+    if (mode === 'headings') {
+      const res = parseHeadings(selected);
+      if (res.count === 0) {
+        new Notice('选中的内容里没有 # 开头的标题');
+        return;
+      }
+      roots = res.roots;
+    } else {
+      roots = parseList(selected);
+      if (roots.length === 0) {
+        new Notice('选中的内容里没有识别到列表（需要 - 或 1. 开头的行）');
+        return;
+      }
     }
 
     const body = buildMermaid(roots, this.settings);
@@ -238,12 +431,16 @@ class ListToMermaidPlugin extends Plugin {
       ? '```mermaid\n' + body + '\n```'
       : body;
 
+    this.applyInsert(editor, selected, output);
+    new Notice(`已转换 ${countNodes(roots)} 个节点`);
+  }
+
+  applyInsert(editor, original, output) {
     if (this.settings.insertMode === 'append') {
-      editor.replaceSelection(selected + '\n\n' + output);
+      editor.replaceSelection(original + '\n\n' + output);
     } else {
       editor.replaceSelection(output);
     }
-    new Notice(`已转换 ${countNodes(roots)} 个节点`);
   }
 
   async loadSettings() {
@@ -263,6 +460,15 @@ function countNodes(roots) {
   };
   for (const r of roots) walk(r);
   return n;
+}
+
+/** 根据选中内容判断该走哪个转换 */
+function detectMode(text) {
+  if (/^\s*(graph|flowchart)\b/m.test(text)) return 'reverse';
+  if (/^\s*[A-Za-z0-9_]+\s*(-->|---|==>)/m.test(text)) return 'reverse';
+  if (/^#{1,6}\s+\S/m.test(text)) return 'headings';
+  if (/^\s*([-*+]|\d+[.)])\s+\S/m.test(text)) return 'list';
+  return null;
 }
 
 /* ---------- 设置页 ---------- */
@@ -390,3 +596,7 @@ class ListToMermaidSettingTab extends PluginSettingTab {
 module.exports = ListToMermaidPlugin;
 module.exports.parseList = parseList;
 module.exports.buildMermaid = buildMermaid;
+module.exports.parseHeadings = parseHeadings;
+module.exports.parseMermaid = parseMermaid;
+module.exports.treeToList = treeToList;
+module.exports.detectMode = detectMode;

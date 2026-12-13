@@ -1,21 +1,27 @@
 # List to Mermaid
 
-Turn a nested Markdown list into a Mermaid tree diagram in one step.
+Turn a nested Markdown list — or a note outline — into a Mermaid tree diagram in one step, and convert a diagram back into a list.
 
-选中一段嵌套列表，右键即可转成 Mermaid 树状图。
+选中嵌套列表或标题大纲，右键即可转成 Mermaid 树状图；也能把图转回列表。
 
 ## Features
 
 - Right-click a selected list → **Convert to Mermaid tree**
-- Also available as a command, so you can bind any hotkey
-- Supports `-`, `*`, `+` and ordered lists (`1.`, `1)`)
+- Right-click a selected heading outline → **Convert heading outline to Mermaid tree**
+- Right-click Mermaid source → **Convert Mermaid back to nested list**
+- All three are also commands, so any hotkey can be bound
+- Supports `-`, `*`, `+` and ordered lists (`1.`, `1)`); heading levels `#`–`######`
+- Skips frontmatter and code fences when reading headings
 - Handles spaces or tabs for indentation, multiple roots, and multi-line selection
 - Escapes special characters in labels (`"`, `|`) so the diagram never breaks
+- Reverse conversion is lossless for trees; multi-parent and cyclic graphs degrade gracefully with a notice
 - Options: direction (TD / LR / BT / RL), node shape, edge curve, color scheme
 - **Soft palette** colors nodes by depth and switches between light and dark themes automatically
 - Optional centering for all rendered Mermaid diagrams
 
 ## Usage
+
+### List → Mermaid
 
 Given a list:
 
@@ -42,9 +48,34 @@ graph TD
 ```
 ````
 
+### Headings → Mermaid
+
+Given an outline:
+
+```markdown
+# Chapter 1
+## 1.1 Basics
+### 1.1.1 Details
+## 1.2 More
+# Chapter 2
+```
+
+Select it, right-click, choose **Convert heading outline to Mermaid tree**.
+
+### Mermaid → List
+
+Select a Mermaid flowchart (or a block of `a --> b` edges) and choose **Convert Mermaid back to nested list**:
+
+```markdown
+- Project
+  - Requirements
+    - Login
+  - Design
+```
+
 ## Hotkey
 
-Settings → Hotkeys → search for **Mermaid tree** → assign a hotkey.
+Settings → Hotkeys → search for **Mermaid tree** / **Mermaid back** → assign a hotkey.
 
 ## Settings
 
