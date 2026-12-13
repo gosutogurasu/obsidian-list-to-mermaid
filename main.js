@@ -1,4 +1,4 @@
-const { Plugin, PluginSettingTab, Setting, Notice } = require('obsidian');
+const { Plugin, PluginSettingTab, Setting, Notice, Modal, MarkdownRenderer } = require('obsidian');
 
 const DEFAULT_SETTINGS = {
   direction: 'TD',
@@ -323,7 +323,87 @@ function buildMermaid(roots, opts = {}) {
   return lines.join('\n');
 }
 
+/* ---------- 导出 SVG / PNG ---------- */
+
+/** 从选区里取出 Mermaid 源码：有 ```mermaid 围栏就取中间，否则整段当源码 */
+function extractMermaid(text) {
+  const fenced = text.match(/```mermaid\s*\n([\s\S]*?)```/);
+  if (fenced) return fenced[1].trim();
+  const t = text.trim();
+  if (!t) return '';
+  return t;
+}
+
+/** 序列化后的 svg 补上 xmlns，保证当图片加载时不报错 */
+function ensureSvgNamespace(svgText) {
+  let s = String(svgText).trim();
+  if (!/^<svg\b/.test(s)) throw new Error('不是 svg 片段');
+  if (!/\sxmlns=/.test(s.slice(0, s.indexOf('>') + 1))) {
+    s = s.replace(/^<svg/, '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  return s;
+}
+
+/** 把 svg 文本转成 PNG Blob（2 倍分辨率，Electron 的 canvas 里跑） */
+function svgToPngBlob(svgText, size) {
+  return new Promise((resolve, reject) => {
+    const scale = 2;
+    const w = Math.max(1, Math.round(size.width * scale));
+    const h = Math.max(1, Math.round(size.height * scale));
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error('canvas.toBlob 返回空'));
+        }, 'image/png');
+      } catch (e) {
+        reject(e);
+      }
+    };
+    img.onerror = () => reject(new Error('SVG 图片加载失败'));
+    img.src =
+      'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(ensureSvgNamespace(svgText));
+  });
+}
+
 /* ---------- 插件主体 ---------- */
+
+/** 同名文件已存在时的确认框 */
+class ConfirmModal extends Modal {
+  constructor(app, message, onDone) {
+    super(app);
+    this.message = message;
+    this.onDone = onDone;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.createEl('p', { text: this.message });
+    const row = contentEl.createDiv({ cls: 'modal-button-container' });
+    const cancel = row.createEl('button', { text: '取消' });
+    cancel.onclick = () => {
+      this.onDone(false);
+      this.close();
+    };
+    const ok = row.createEl('button', { text: '继续生成', cls: 'mod-cta' });
+    ok.onclick = () => {
+      this.onDone(true);
+      this.close();
+    };
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
 
 class ListToMermaidPlugin extends Plugin {
   async onload() {
@@ -353,6 +433,18 @@ class ListToMermaidPlugin extends Plugin {
       editorCallback: (editor) => this.convert(editor, 'reverse-headings'),
     });
 
+    this.addCommand({
+      id: 'export-mermaid-svg',
+      name: '导出选中 Mermaid 为 SVG',
+      editorCallback: (editor) => this.exportDiagram(editor, 'svg'),
+    });
+
+    this.addCommand({
+      id: 'export-mermaid-png',
+      name: '导出选中 Mermaid 为 PNG',
+      editorCallback: (editor) => this.exportDiagram(editor, 'png'),
+    });
+
     this.registerEvent(
       this.app.workspace.on('editor-menu', (menu, editor) => {
         const selected = editor.getSelection();
@@ -371,6 +463,19 @@ class ListToMermaidPlugin extends Plugin {
               .setTitle('Mermaid 转回标题大纲')
               .setIcon('heading')
               .onClick(() => this.convert(editor, 'reverse-headings'))
+          );
+          menu.addSeparator();
+          menu.addItem((item) =>
+            item
+              .setTitle('导出为 SVG')
+              .setIcon('download')
+              .onClick(() => this.exportDiagram(editor, 'svg'))
+          );
+          menu.addItem((item) =>
+            item
+              .setTitle('导出为 PNG')
+              .setIcon('image')
+              .onClick(() => this.exportDiagram(editor, 'png'))
           );
           return;
         }
@@ -477,6 +582,126 @@ class ListToMermaidPlugin extends Plugin {
       editor.replaceSelection(original + '\n\n' + output);
     } else {
       editor.replaceSelection(output);
+    }
+  }
+
+  /**
+   * 把选中的 Mermaid 源码渲染并导出成文件。
+   * SVG 走 DOM 序列化；PNG 再经 canvas 转一次。
+   */
+  async exportDiagram(editor, format) {
+    const selected = editor.getSelection().trim();
+    if (!selected) {
+      new Notice('请先选中 Mermaid 代码块');
+      return;
+    }
+    const code = extractMermaid(selected);
+    if (!code) {
+      new Notice('没找到 Mermaid 源码');
+      return;
+    }
+
+    const holder = document.createElement('div');
+    // 留在文档里并给足尺寸，mermaid 要测量文本宽度才能正确渲染
+    holder.style.cssText =
+      'position:fixed;left:0;top:0;width:1400px;z-index:-1;opacity:0.01;pointer-events:none;';
+    document.body.appendChild(holder);
+
+    try {
+      await MarkdownRenderer.render(
+        this.app,
+        '```mermaid\n' + code + '\n```',
+        holder,
+        this.app.workspace.getActiveFile()?.path || '',
+        this
+      );
+
+      let svg = null;
+      for (let i = 0; i < 60; i++) {
+        svg = holder.querySelector('svg');
+        if (svg) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      if (!svg) {
+        new Notice('渲染超时，没拿到 SVG');
+        return;
+      }
+
+      const svgText = ensureSvgNamespace(new XMLSerializer().serializeToString(svg));
+
+      const target = await this.resolveExportPath(format);
+      if (!target) return; // 用户取消
+
+      if (format === 'svg') {
+        const file = await this.safeCreate(target, svgText);
+        new Notice('已导出 SVG：' + file.path);
+        return;
+      }
+
+      const box = svg.getBoundingClientRect();
+      const size = {
+        width: Math.max(1, svg.viewBox?.baseVal?.width || box.width || 800),
+        height: Math.max(1, svg.viewBox?.baseVal?.height || box.height || 600),
+      };
+      const blob = await svgToPngBlob(svgText, size);
+      const buf = await blob.arrayBuffer();
+      const file = await this.safeCreate(target, buf, true);
+      new Notice('已导出 PNG：' + file.path);
+    } catch (e) {
+      console.error('[list-to-mermaid] export failed', e);
+      new Notice('导出失败：' + (e?.message || e));
+    } finally {
+      holder.remove();
+    }
+  }
+
+  exportTargetPath(ext, index = 0) {
+    const active = this.app.workspace.getActiveFile();
+    const folder = active?.parent?.path || '';
+    const base = active?.basename || 'mermaid';
+    const prefix = folder ? folder + '/' : '';
+    const suffix = index > 0 ? `(${index})` : '';
+    return `${prefix}${base}-diagram${suffix}.${ext}`;
+  }
+
+  confirmOverwrite(path) {
+    return new Promise((resolve) => {
+      new ConfirmModal(this.app, `文件已存在：\n${path}\n\n是否继续生成？`, resolve).open();
+    });
+  }
+
+  /** 直接查磁盘找可用的文件名，避开 vault 索引延迟 */
+  async nextFreePath(ext, start = 0) {
+    let i = start;
+    let path = this.exportTargetPath(ext, i);
+    while (await this.app.vault.adapter.exists(path)) {
+      i++;
+      path = this.exportTargetPath(ext, i);
+    }
+    return path;
+  }
+
+  /** 目标文件已存在时先问用户；确认后改用 (1)、(2)… 后缀 */
+  async resolveExportPath(ext) {
+    const first = this.exportTargetPath(ext, 0);
+    if (!(await this.app.vault.adapter.exists(first))) return first;
+
+    const ok = await this.confirmOverwrite(first);
+    if (!ok) return null;
+
+    return this.nextFreePath(ext, 1);
+  }
+
+  /** 创建文件；万一仍然撞名（索引与磁盘不一致），自动换下一个序号 */
+  async safeCreate(path, content, binary = false) {
+    const write = (p) =>
+      binary ? this.app.vault.createBinary(p, content) : this.app.vault.create(p, content);
+    try {
+      return await write(path);
+    } catch (e) {
+      if (!/already exists/i.test(String(e?.message || e))) throw e;
+      const ext = path.slice(path.lastIndexOf('.') + 1);
+      return write(await this.nextFreePath(ext));
     }
   }
 
@@ -638,3 +863,5 @@ module.exports.parseMermaid = parseMermaid;
 module.exports.treeToList = treeToList;
 module.exports.treeToHeadings = treeToHeadings;
 module.exports.detectMode = detectMode;
+module.exports.extractMermaid = extractMermaid;
+module.exports.ensureSvgNamespace = ensureSvgNamespace;

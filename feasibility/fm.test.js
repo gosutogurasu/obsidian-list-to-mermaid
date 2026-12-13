@@ -2,14 +2,14 @@ const Module = require('module');
 const origLoad = Module._load;
 Module._load = function (request, ...args) {
   if (request === 'obsidian') {
-    return { Plugin: class {}, PluginSettingTab: class {}, Setting: class {}, Notice: class {} };
+    return { Plugin: class {}, PluginSettingTab: class {}, Setting: class {}, Notice: class {}, Modal: class {}, MarkdownRenderer: class {} };
   }
   return origLoad.apply(this, arguments);
 };
 
 const path = require('path');
 const main = require(path.join(__dirname, '..', 'main.js'));
-const { parseList, buildMermaid, parseMermaid, treeToList, parseHeadings, detectMode, treeToHeadings } = main;
+const { parseList, buildMermaid, parseMermaid, treeToList, parseHeadings, detectMode, treeToHeadings, extractMermaid, ensureSvgNamespace } = main;
 const { normalizeSvg, svgSize, svgToDataUrl } = require('./fm.js');
 
 let failed = 0, passed = 0;
@@ -127,6 +127,14 @@ eq('E2 标题', detectMode('# 一\n## 二'), 'headings');
 eq('E3 Mermaid 源码', detectMode('graph TD\n  a --> b'), 'reverse');
 eq('E4 无节点行', detectMode('普通段落文字'), null);
 eq('E5 裸连线', detectMode('a --> b'), 'reverse');
+
+console.log('\n=== F. 导出：取源码与 svg 规范化 ===');
+
+eq('F1 围栏内取源码', extractMermaid('```mermaid\ngraph TD\n    a --> b\n```'), 'graph TD\n    a --> b');
+eq('F2 裸源码', extractMermaid('graph TD\n    a --> b'), 'graph TD\n    a --> b');
+eq('F3 普通文本', extractMermaid('随便一段话'), '随便一段话');
+ok('F4 补 xmlns', ensureSvgNamespace('<svg id="x"></svg>').includes('xmlns="http://www.w3.org/2000/svg"'));
+ok('F5 已有 xmlns 不重复', (ensureSvgNamespace('<svg xmlns="http://www.w3.org/2000/svg"></svg>').match(/xmlns=/g) || []).length === 1);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

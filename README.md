@@ -9,6 +9,8 @@ Turn a nested Markdown list — or a note outline — into a Mermaid tree diagra
 - Right-click a selected list → **Convert to Mermaid tree**
 - Right-click a selected heading outline → **Convert heading outline to Mermaid tree**
 - Right-click Mermaid source → **Convert Mermaid back to nested list**
+- Right-click Mermaid source → **Export as SVG** / **Export as PNG** (saved next to the note)
+- Existing export files prompt for confirmation; confirmed exports get a `(1)`, `(2)`… suffix
 - All three are also commands, so any hotkey can be bound
 - Supports `-`, `*`, `+` and ordered lists (`1.`, `1)`); heading levels `#`–`######`
 - Skips frontmatter and code fences when reading headings
@@ -77,6 +79,15 @@ Select a Mermaid flowchart (or a block of `a --> b` edges) and choose either:
 ```
 
 Note: a tree loses the original heading levels, so `#` jumping straight to `###` comes back as `# → ## → ###`. Multi-parent and cyclic graphs degrade to parallel items with a notice.
+
+### Export SVG / PNG
+
+Select the Mermaid block (with or without the fence) and right-click:
+
+- **Export as SVG** → `<note name>-diagram.svg`
+- **Export as PNG** → `<note name>-diagram.png` (2× resolution, white background)
+
+Files are written next to the current note. If a file with that name already exists, a dialog asks before writing; confirmed exports become `-diagram(1).svg`, `-diagram(2).svg`, and so on. PNG rendering needs an Electron canvas, so it is desktop only.
 
 ## Hotkey
 
