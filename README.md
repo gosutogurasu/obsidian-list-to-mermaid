@@ -62,9 +62,12 @@ Given an outline:
 
 Select it, right-click, choose **Convert heading outline to Mermaid tree**.
 
-### Mermaid → List
+### Mermaid → List / Headings
 
-Select a Mermaid flowchart (or a block of `a --> b` edges) and choose **Convert Mermaid back to nested list**:
+Select a Mermaid flowchart (or a block of `a --> b` edges) and choose either:
+
+- **Mermaid 转回嵌套列表** → nested bullet list
+- **Mermaid 转回标题大纲** → heading outline (`#` / `##` / `###` by depth)
 
 ```markdown
 - Project
@@ -72,6 +75,8 @@ Select a Mermaid flowchart (or a block of `a --> b` edges) and choose **Convert 
     - Login
   - Design
 ```
+
+Note: a tree loses the original heading levels, so `#` jumping straight to `###` comes back as `# → ## → ###`. Multi-parent and cyclic graphs degrade to parallel items with a notice.
 
 ## Hotkey
 

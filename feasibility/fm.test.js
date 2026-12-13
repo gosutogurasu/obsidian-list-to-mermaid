@@ -9,7 +9,7 @@ Module._load = function (request, ...args) {
 
 const path = require('path');
 const main = require(path.join(__dirname, '..', 'main.js'));
-const { parseList, buildMermaid, parseMermaid, treeToList, parseHeadings, detectMode } = main;
+const { parseList, buildMermaid, parseMermaid, treeToList, parseHeadings, detectMode, treeToHeadings } = main;
 const { normalizeSvg, svgSize, svgToDataUrl } = require('./fm.js');
 
 let failed = 0, passed = 0;
@@ -114,6 +114,11 @@ const mmd2 = buildMermaid(md2.roots, { direction: 'LR' });
 const backD = parseMermaid(mmd2);
 eq('D1 标题树可走生成链路', treeToList(backD.roots), '- 第一章\n  - 1.1 小节\n    - 1.1.1 细节\n  - 1.2 另一节\n- 第二章');
 eq('D2 无警告', backD.warnings, []);
+eq(
+  'D3 能转回标题大纲',
+  treeToHeadings(backD.roots),
+  '# 第一章\n\n## 1.1 小节\n\n### 1.1.1 细节\n\n## 1.2 另一节\n\n# 第二章'
+);
 
 console.log('\n=== E. 选区自动判断 ===');
 

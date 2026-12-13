@@ -196,6 +196,20 @@ function treeToList(roots, indent = '  ') {
   return out.join('\n');
 }
 
+/**
+ * 把树写回标题大纲。
+ * 按深度输出 # / ## / ###；原始文档里的跳级（# 直接到 ###）无法从树还原。
+ */
+function treeToHeadings(roots) {
+  const out = [];
+  const walk = (node, depth) => {
+    out.push('#'.repeat(depth + 1) + ' ' + node.label);
+    for (const c of node.children) walk(c, depth + 1);
+  };
+  for (const r of roots) walk(r, 0);
+  return out.join('\n\n');
+}
+
 /* ---------- 生成 Mermaid ---------- */
 
 function escapeLabel(label) {
@@ -330,7 +344,13 @@ class ListToMermaidPlugin extends Plugin {
     this.addCommand({
       id: 'convert-mermaid-to-list',
       name: 'Mermaid 转回嵌套列表',
-      editorCallback: (editor) => this.convert(editor, 'reverse'),
+      editorCallback: (editor) => this.convert(editor, 'reverse-list'),
+    });
+
+    this.addCommand({
+      id: 'convert-mermaid-to-headings',
+      name: 'Mermaid 转回标题大纲',
+      editorCallback: (editor) => this.convert(editor, 'reverse-headings'),
     });
 
     this.registerEvent(
@@ -339,15 +359,29 @@ class ListToMermaidPlugin extends Plugin {
         if (!selected.trim()) return;
         const mode = detectMode(selected);
         if (!mode) return;
+        if (mode === 'reverse') {
+          menu.addItem((item) =>
+            item
+              .setTitle('Mermaid 转回嵌套列表')
+              .setIcon('list')
+              .onClick(() => this.convert(editor, 'reverse-list'))
+          );
+          menu.addItem((item) =>
+            item
+              .setTitle('Mermaid 转回标题大纲')
+              .setIcon('heading')
+              .onClick(() => this.convert(editor, 'reverse-headings'))
+          );
+          return;
+        }
         const titles = {
           list: '转换为 Mermaid 树状图',
           headings: '标题大纲转为 Mermaid 树状图',
-          reverse: 'Mermaid 转回嵌套列表',
         };
         menu.addItem((item) =>
           item
             .setTitle(titles[mode])
-            .setIcon(mode === 'reverse' ? 'list' : 'git-fork')
+            .setIcon('git-fork')
             .onClick(() => this.convert(editor, mode))
         );
       })
@@ -394,8 +428,8 @@ class ListToMermaidPlugin extends Plugin {
       return;
     }
 
-    // 反向：Mermaid → 列表
-    if (mode === 'reverse') {
+    // 反向：Mermaid → 列表 / 标题大纲
+    if (mode === 'reverse-list' || mode === 'reverse-headings') {
       const res = parseMermaid(selected);
       if (res.nodeCount === 0) {
         new Notice('没识别到 Mermaid 的节点或连线');
@@ -404,9 +438,12 @@ class ListToMermaidPlugin extends Plugin {
       if (res.warnings.length) {
         new Notice('结构已降级：' + res.warnings[0]);
       }
-      const output = treeToList(res.roots);
+      const output =
+        mode === 'reverse-headings' ? treeToHeadings(res.roots) : treeToList(res.roots);
       this.applyInsert(editor, selected, output);
-      new Notice(`已转回列表：${res.nodeCount} 个节点`);
+      new Notice(
+        `已转回${mode === 'reverse-headings' ? '标题大纲' : '列表'}：${res.nodeCount} 个节点`
+      );
       return;
     }
 
@@ -599,4 +636,5 @@ module.exports.buildMermaid = buildMermaid;
 module.exports.parseHeadings = parseHeadings;
 module.exports.parseMermaid = parseMermaid;
 module.exports.treeToList = treeToList;
+module.exports.treeToHeadings = treeToHeadings;
 module.exports.detectMode = detectMode;

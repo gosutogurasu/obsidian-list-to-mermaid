@@ -1,7 +1,7 @@
 {
   "id": "list-to-mermaid",
   "name": "List to Mermaid",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "minAppVersion": "0.15.0",
   "description": "Convert nested Markdown lists or heading outlines into Mermaid tree diagrams, and back.",
   "author": "taole",
